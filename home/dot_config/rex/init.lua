@@ -1,5 +1,7 @@
 -- Layers: AeroSpace owns alt, Rex owns ctrl+hjkl and the ctrl+b prefix,
 -- tabs/splits stay on Rex's cmd defaults (cmd+t, cmd+d, cmd+1..9, shift+cmd+[ ]).
+-- Keys are written as physical codes ([KeyH], [Comma]) so they also work on the
+-- Russian layout; plain "h" matches whatever key types "h" in the active layout.
 
 -- ctrl+h/j/k/l: inside vim/nvim the key goes to the editor, elsewhere it moves
 -- focus between Rex panes. Returning nothing passes the key to the program.
@@ -15,7 +17,7 @@ local function in_editor(ctx)
 end
 
 for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
-  rex.bind("ctrl+" .. key, function(ctx, ev)
+  rex.bind("ctrl+[Key" .. key:upper() .. "]", function(ctx, ev)
     if in_editor(ctx) then
       return
     end
@@ -27,22 +29,95 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
 end
 
 -- ctrl+b prefix for rare actions and for sending the keys taken above
-rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
-rex.bind("ctrl+b>ctrl+h", "pane.send_key", { key = "ctrl+h" })
-rex.bind("ctrl+b>ctrl+j", "pane.send_key", { key = "ctrl+j" })
-rex.bind("ctrl+b>ctrl+k", "pane.send_key", { key = "ctrl+k" })
-rex.bind("ctrl+b>ctrl+l", "pane.send_key", { key = "ctrl+l" })
-rex.bind("ctrl+b>r", "client.mode.enter", { name = "resize" })
-rex.bind("ctrl+b>m", "client.mode.enter", { name = "move" })
-rex.bind("ctrl+b>z", "pane.zoom")
-rex.bind("ctrl+b>=", "pane.balance")
-rex.bind("ctrl+b>,", "client.tab.rename")
-rex.bind("ctrl+b>shift+r", "client.config.reload")
+rex.bind("ctrl+[KeyB]>ctrl+[KeyB]", "pane.send_key", { key = "ctrl+b" })
+rex.bind("ctrl+[KeyB]>ctrl+[KeyH]", "pane.send_key", { key = "ctrl+h" })
+rex.bind("ctrl+[KeyB]>ctrl+[KeyJ]", "pane.send_key", { key = "ctrl+j" })
+rex.bind("ctrl+[KeyB]>ctrl+[KeyK]", "pane.send_key", { key = "ctrl+k" })
+rex.bind("ctrl+[KeyB]>ctrl+[KeyL]", "pane.send_key", { key = "ctrl+l" })
+rex.bind("ctrl+[KeyB]>[KeyR]", "client.mode.enter", { name = "resize" })
+rex.bind("ctrl+[KeyB]>[KeyM]", "client.mode.enter", { name = "move" })
+rex.bind("ctrl+[KeyB]>[KeyZ]", "pane.zoom")
+rex.bind("ctrl+[KeyB]>[Equal]", "pane.balance")
+rex.bind("ctrl+[KeyB]>[Comma]", "client.tab.rename")
+rex.bind("ctrl+[KeyB]>shift+[KeyR]", "client.config.reload")
+
+-- next/previous cover floating panes too; ctrl+hjkl picks by geometry and
+-- does not reach them reliably
+rex.bind("ctrl+[KeyB]>[KeyN]", function(ctx)
+  rex.call("session.focus_next_pane", { session_id = ctx.session_id })
+  return true
+end)
+rex.bind("ctrl+[KeyB]>[KeyP]", function(ctx)
+  rex.call("session.focus_previous_pane", { session_id = ctx.session_id })
+  return true
+end)
+
+-- ctrl+b f: scratchpad on the window's first floating layer. Creates it if
+-- missing, minimizes it when focused, otherwise shows and focuses it.
+local function find_window(view, block_id)
+  for _, w in ipairs(view.windows or {}) do
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        if b.block_id == block_id then
+          return w
+        end
+      end
+    end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then
+      return w
+    end
+  end
+end
+
+rex.bind("ctrl+[KeyB]>[KeyF]", function(ctx)
+  local view = rex.call("session.view", { session_id = ctx.session_id })
+  local w = find_window(view, ctx.block_id)
+  if not w then
+    return true
+  end
+
+  local float
+  for _, layer in ipairs(w.layers or {}) do
+    if layer.kind == "floating" then
+      float = layer
+      break
+    end
+  end
+
+  if not float then
+    rex.call("session.new_layer", {
+      session_id = ctx.session_id,
+      window_id = w.window_id,
+      bounds = { 0.1, 0.1, 0.8, 0.8 },
+      layout = { block = { flavor = "com.superlogical.terminal.shell" } },
+      focus = true,
+    })
+    return true
+  end
+
+  local focused_inside = false
+  for _, b in ipairs(float.blocks or {}) do
+    if b.block_id == w.focused_block_id then
+      focused_inside = true
+    end
+  end
+
+  if focused_inside and float.state ~= "minimized" then
+    rex.call("session.set_layer_state",
+      { session_id = ctx.session_id, layer_id = float.layer_id, state = "minimized" })
+  else
+    rex.call("session.set_layer_state",
+      { session_id = ctx.session_id, layer_id = float.layer_id, state = "normal", focus = true })
+  end
+  return true
+end)
 
 -- resize / move modes: hjkl or arrows, esc or enter to leave
 rex.mode("resize", { exclusive = true })
 rex.mode("move", { exclusive = true })
-for _, pair in ipairs({ { "h", "left" }, { "j", "down" }, { "k", "up" }, { "l", "right" },
+for _, pair in ipairs({ { "[KeyH]", "left" }, { "[KeyJ]", "down" }, { "[KeyK]", "up" }, { "[KeyL]", "right" },
                         { "left", "left" }, { "down", "down" }, { "up", "up" }, { "right", "right" } }) do
   rex.bind("resize/" .. pair[1], "pane.resize", { direction = pair[2] })
   rex.bind("move/" .. pair[1], "pane.move", { direction = pair[2] })
